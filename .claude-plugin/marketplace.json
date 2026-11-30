@@ -1,5 +1,6 @@
 {
   "name": "kaizen",
+  "description": "Kaizen: your Claude Code skills write down what went wrong, and one /kaizen session fixes it.",
   "owner": {
     "name": "Mario Payan"
   },
