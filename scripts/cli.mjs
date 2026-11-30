@@ -1,7 +1,19 @@
 #!/usr/bin/env node
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  readlinkSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { argv, exit } from 'node:process';
+import { fileURLToPath } from 'node:url';
 import {
   SEVERITIES,
   appendSection,
@@ -601,9 +613,81 @@ function cmdMigrate() {
   console.log(`${has('dry-run') ? 'would migrate' : 'migrated'} ${state.suggestions.length} suggestion(s)`);
 }
 
+const linkUsage = 'usage: kaizen link [--target <name>] [--force]';
+
+/**
+ * Wires capture into the user's own skills: `~/.local/bin/kaizen` on PATH, and the capture contract in
+ * the target's `_lib/` with the plugin-only CLI path replaced by `kaizen`. Never replaces a different
+ * file or link unless `--force`; exits 1 when something was left in place.
+ */
+function cmdLink() {
+  const home = homedir();
+  const tilde = (path) => (path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path);
+  let cli = realpathSync(fileURLToPath(import.meta.url));
+  // A plugin install runs from a versioned cache dir that an update replaces; link the marketplace clone.
+  const cached = cli.match(/\/\.claude\/plugins\/cache\/([^/]+)\/[^/]+\/[^/]+\/scripts\/cli\.mjs$/);
+  const stable = cached && join(home, '.claude', 'plugins', 'marketplaces', cached[1], 'scripts', 'cli.mjs');
+  if (stable && existsSync(stable)) cli = stable;
+
+  const loaded = loadConfig();
+  if (loaded.errors.length) fail(`Config problems:\n  ${loaded.errors.join('\n  ')}`);
+  const targets = loaded.exists ? resolveTargets(loaded.config) : [];
+  const named = option('target');
+  const target = named ? targets.find((candidate) => candidate.name === named) : targets[0];
+  if (named && !target) fail(`unknown target: ${named}\n${linkUsage}`);
+  const skills = target?.skills ?? join(home, '.claude', 'skills');
+
+  const contract = readFileSync(
+    join(dirname(cli), '..', 'skills', '_lib', 'skill-reflect.md'),
+    'utf8',
+  ).replaceAll('node "${CLAUDE_PLUGIN_ROOT}/scripts/cli.mjs"', 'kaizen');
+  const bin = join(home, '.local', 'bin', 'kaizen');
+  const copy = join(skills, '_lib', 'skill-reflect.md');
+  let kept = 0;
+  const keep = (path, why) => {
+    kept++;
+    console.log(`kept ${tilde(path)}: ${why}; rerun with --force to replace it`);
+  };
+
+  let current = null;
+  try {
+    current = lstatSync(bin).isSymbolicLink() ? readlinkSync(bin) : '(a file)';
+  } catch {
+    // absent
+  }
+  if (current === cli) console.log(`ok ${tilde(bin)} -> ${tilde(cli)}`);
+  else if (current !== null && !has('force')) keep(bin, `it points to ${current}, not ${tilde(cli)}`);
+  else {
+    mkdirSync(dirname(bin), { recursive: true });
+    rmSync(bin, { force: true });
+    symlinkSync(cli, bin);
+    console.log(
+      `${current === null ? 'linked' : `replaced (was ${current})`} ${tilde(bin)} -> ${tilde(cli)}`,
+    );
+  }
+
+  const existing = existsSync(copy) ? readFileSync(copy, 'utf8') : null;
+  if (existing === contract) console.log(`ok ${tilde(copy)}`);
+  else if (existing !== null && !has('force')) keep(copy, 'it differs from this version of the contract');
+  else {
+    mkdirSync(dirname(copy), { recursive: true });
+    writeFileSync(copy, contract);
+    console.log(`${existing === null ? 'wrote' : 'replaced'} ${tilde(copy)}`);
+  }
+
+  if (target?.feedback && !existsSync(target.feedback)) {
+    mkdirSync(target.feedback, { recursive: true });
+    console.log(`created ${tilde(target.feedback)}`);
+  }
+  if (!loaded.exists) console.log(`no config at ${tilde(loaded.path)} yet; create it as README.md shows`);
+  if (!(process.env.PATH ?? '').split(':').includes(dirname(bin)))
+    console.log(`${tilde(dirname(bin))} is not on your PATH; add it so skills can run \`kaizen\``);
+  if (kept) exit(1);
+}
+
 function help() {
   console.log(
-    `usage: kaizen <command>\n\ncommands:\n  status [--bar]\n  list [--by scope|skill] [--target <name>] [--missing-from <file|->] [--json|--text]\n  show (--scope <key> | --skill <name>) [--target <name>] [--json]\n  capture --check --skill <name> --scope <path> --slug <slug>\n  capture --write --skill <name> --scope <path> --slug <slug> --severity <level> --outcome <outcome>\n          [--context-file <file|->] [--target <name>] [--date YYYY-MM-DD] [--new]\n  close <id>... (--fixed <sha> | --dropped <reason>)\n  close --json <file|->\n  doctor\n  aliases [--json|--text]\n  mine [--days N] [--limit N] [--json|--text]\n  prune [--days N] [--dry-run]\n  migrate [--dry-run]`,
+    `usage: kaizen <command>\n\ncommands:\n  status [--bar]\n  list [--by scope|skill] [--target <name>] [--missing-from <file|->] [--json|--text]\n  show (--scope <key> | --skill <name>) [--target <name>] [--json]\n  capture --check --skill <name> --scope <path> --slug <slug>\n  capture --write --skill <name> --scope <path> --slug <slug> --severity <level> --outcome <outcome>\n          [--context-file <file|->] [--target <name>] [--date YYYY-MM-DD] [--new]\n  close <id>... (--fixed <sha> | --dropped <reason>)\n  close --json <file|->\n  doctor\n  aliases [--json|--text]\n  mine [--days N] [--limit N] [--json|--text]\n  prune [--days N] [--dry-run]\n  migrate [--dry-run]\n  link [--target <name>] [--force]`,
   );
 }
 
@@ -618,6 +702,7 @@ const commands = {
   mine: cmdMine,
   prune: cmdPrune,
   migrate: cmdMigrate,
+  link: cmdLink,
   help,
 };
 

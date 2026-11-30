@@ -30,6 +30,7 @@ kaizen aliases [--json|--text]
 kaizen mine [--days N] [--limit N] [--json|--text]
 kaizen prune [--days N] [--dry-run]
 kaizen migrate [--dry-run]
+kaizen link [--target <name>] [--force]
 ```
 
 `status` prints only the open count (`kaizen: 38 open`; `--bar` prints
@@ -124,6 +125,17 @@ lines, untimed entries, unreadable files and unparsed facets.
 `prune` deletes closed items (and their `.patch`) older than `--days`
 (default 30). `migrate` converts the old lifecycle fields once. Always preview
 a real corpus with `--dry-run` first.
+
+`link` wires capture into your own skills: it symlinks `~/.local/bin/kaizen` to
+the CLI (from a plugin install, the marketplace clone under
+`~/.claude/plugins/marketplaces/`, which survives updates, rather than the
+versioned cache copy) and writes `_lib/skill-reflect.md` into the skills dir of
+`--target`, else the first configured target, else `~/.claude/skills`, with
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/cli.mjs"` replaced by `kaizen`. It creates
+that target's feedback dir and warns when `~/.local/bin` is not on `PATH`. Each
+line it prints is `ok` (already in place), `linked`, `wrote`, `created`,
+`replaced` (only with `--force`) or `kept`: a different link or file is left
+untouched, named, and makes it exit 1. The plugin runs it as `/kaizen:link`.
 
 ## Configuration
 

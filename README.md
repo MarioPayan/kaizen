@@ -31,18 +31,16 @@ That gives you `/kaizen` and the one-line count at session start. Tell it where 
 }
 ```
 
-and create the feedback folder (`mkdir -p ~/.claude/skills-feedback`). Then let your skills capture: put the
-CLI on your `PATH` and copy the capture contract next to your skills.
+Then let your skills capture: run `/kaizen:link` in Claude Code, or from a shell
 
 ```bash
-mkdir -p ~/.local/bin ~/.claude/skills/_lib
-ln -s ~/.claude/plugins/marketplaces/kaizen/scripts/cli.mjs ~/.local/bin/kaizen
-sed 's|node "${CLAUDE_PLUGIN_ROOT}/scripts/cli.mjs"|kaizen|' \
-  ~/.claude/plugins/marketplaces/kaizen/skills/_lib/skill-reflect.md > ~/.claude/skills/_lib/skill-reflect.md
+node ~/.claude/plugins/marketplaces/kaizen/scripts/cli.mjs link
 ```
 
-The `sed` swaps the plugin-only path for the `kaizen` command, because `CLAUDE_PLUGIN_ROOT` is set only inside
-the plugin. Last, end each skill you want watched with a step like:
+It links `~/.local/bin/kaizen` to the CLI, copies the capture contract to the first target's
+`_lib/skill-reflect.md` with the plugin-only path swapped for the `kaizen` command, creates the feedback folder,
+and prints what it did. Rerunning it changes nothing; a different file already in place is kept and named until
+you pass `--force`. Last, end each skill you want watched with a step like:
 
 > Apply `~/.claude/skills/_lib/skill-reflect.md` with `SKILL_NAME=release-notes`, `OUTCOME` = `complete`,
 > `partial` or `errored`, and `WHAT_RAN` = one sentence about this run.
