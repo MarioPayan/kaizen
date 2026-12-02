@@ -8,7 +8,10 @@ description: Repair captured skill problems in one focused local session
 Use this workflow when invoked as `/kaizen`. Kaizen collects work; you perform
 the repair directly.
 
-1. Run `node "${CLAUDE_PLUGIN_ROOT}/scripts/cli.mjs" list --by scope --text`
+1. When the user keeps captures on another machine, import them first (for
+   Mario on Linux, `bash ~/.claude/skills/lib/meta/kaizen-import-mac.sh`,
+   which exits 0 with `MAC_IMPORT=unreachable` when the Mac is away). Then run
+   `node "${CLAUDE_PLUGIN_ROOT}/scripts/cli.mjs" list --by scope --text`
    as the index: one `<scope key> (<count>)` line per group, then one
    `[severity] <id>` line per item. If the user named a skill, scope, or
    suggestion, the session's scope is that request; otherwise it is every
