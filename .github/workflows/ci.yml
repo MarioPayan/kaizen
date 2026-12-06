@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        # 20 is the floor `engines` promises; 24 is what the project is developed on.
+        node: [20, 24]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # version:check diffs against the last commit that bumped the plugin
+          # version. In a shallow clone that commit is always HEAD, so it would pass
+          # whatever changed.
+          fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      # prettier, eslint, vitest and the plugin version-bump check.
+      - run: npm run check
