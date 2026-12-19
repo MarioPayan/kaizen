@@ -101,10 +101,13 @@ open items, missing scope files, and also:
   context (its dir, its working directory and repository, the target
   repository holding it, whose git history also counts, and feedback dirs);
   a path no base knows is skipped;
-- `retirement-candidate`: a bullet in a budgeted rule file carries
-  `<!-- origin: <slug> -->` but no suggestion in the last 60 days has that
-  slug, or a scope resolving to the rule file plus two shared words. A human
-  decides; kaizen never removes rules.
+- `retirement-candidate` flags a rule in a budgeted file when none of its
+  origins match a suggestion in the last 60 days. A match uses the origin
+  slug or a scope resolving to the rule file plus two shared words.
+  Put `<!-- origin: <slug> -->` on the bullet line, at the end of a paragraph
+  under a heading, or on lines directly below that paragraph. Repeat the
+  comment or separate multiple origins with commas. A human decides whether
+  to retire the rule; kaizen never removes rules.
 
 `aliases` proposes `scopeAliases` for scopes that point at missing files: from
 the git rename history of the target's repository (followed to the newest

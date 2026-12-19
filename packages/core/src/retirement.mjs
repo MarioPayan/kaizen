@@ -1,11 +1,12 @@
 /**
- * Rule retirement candidates: bullets in budgeted rule files whose origin has gone quiet.
+ * Rule retirement candidates: rules in budgeted files whose origins have gone quiet.
  *
- * A bullet (`- `, `* `, `+ ` or `1. `) carries its origin as `<!-- origin: <slug> -->`; several
- * origins may be comma-separated, and each may be written as a slug, a dated file name or an id.
+ * A bullet carries its origin as `<!-- origin: <slug> -->` on the same line. A paragraph under a
+ * heading can also carry origins on the lines immediately following it. Each comment can list
+ * several comma-separated origins, written as slugs, dated file names or ids.
  * An origin is active when some suggestion, in any status, has a date or a dated recurrence within
  * the window (60 days by default) and either has that slug, or has a scope resolving to the rule
- * file and shares at least two content words with the origin slug. A bullet whose origins are all
+ * file and shares at least two content words with the origin slug. A rule whose origins are all
  * inactive is listed as a candidate; a human decides whether to retire it.
  */
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
@@ -15,6 +16,7 @@ import { contentWords } from './dedupe.mjs';
 import { scopePath } from './scan.mjs';
 
 const BULLET = /^\s*(?:[-*+]|\d+\.)\s/;
+const HEADING = /^ {0,3}#{1,6}(?:\s|$)/;
 const ORIGIN = /<!--\s*origin:\s*(.*?)\s*-->/g;
 
 function real(path) {
@@ -41,18 +43,55 @@ export function originSlug(value) {
   return name.replace(/^\d{4}-\d{2}-\d{2}-/, '');
 }
 
-/** Bullets with origin comments in a file: `{ line, text, origins }`. */
+function parseRuleLine(line, continued = false) {
+  let text = '';
+  let start = 0;
+  const origins = [];
+  for (const match of line.matchAll(ORIGIN)) {
+    text += line.slice(start, match.index);
+    start = match.index + match[0].length;
+    if (!continued && !text.trim()) continue;
+    for (const value of match[1].split(',')) {
+      const slug = originSlug(value.trim());
+      if (slug) origins.push(slug);
+    }
+  }
+  return { text: (text + line.slice(start)).trim(), origins };
+}
+
+/** Tagged bullets and headed paragraphs in file order: `{ line, text, origins }`. */
 export function originBullets(text) {
-  const bullets = [];
-  text.split(/\r?\n/).forEach((line, index) => {
-    if (!BULLET.test(line)) return;
-    const origins = [...line.matchAll(ORIGIN)]
-      .flatMap((match) => match[1].split(','))
-      .map((origin) => originSlug(origin.trim()))
-      .filter(Boolean);
-    if (origins.length) bullets.push({ line: index + 1, text: line.trim(), origins });
-  });
-  return bullets;
+  const rules = [];
+  let inSection = false;
+  let paragraph = null;
+
+  function finishParagraph() {
+    if (paragraph?.origins.length) rules.push(paragraph);
+    paragraph = null;
+  }
+
+  for (const [index, line] of text.split(/\r?\n/).entries()) {
+    if (HEADING.test(line)) {
+      finishParagraph();
+      inSection = true;
+    } else if (BULLET.test(line)) {
+      finishParagraph();
+      const { origins } = parseRuleLine(line);
+      if (origins.length) rules.push({ line: index + 1, text: line.trim(), origins });
+    } else if (!line.trim()) {
+      finishParagraph();
+    } else if (inSection) {
+      const part = parseRuleLine(line, paragraph !== null);
+      if (paragraph) {
+        if (part.text) paragraph.text += ` ${part.text}`;
+        paragraph.origins.push(...part.origins);
+      } else if (part.text) {
+        paragraph = { line: index + 1, ...part };
+      }
+    }
+  }
+  finishParagraph();
+  return rules;
 }
 
 export function retirementCandidates({ config, state, now = Date.now(), days = 60 }) {
@@ -75,8 +114,8 @@ export function retirementCandidates({ config, state, now = Date.now(), days = 6
       continue;
     }
     const realFile = real(file);
-    for (const bullet of originBullets(text)) {
-      const active = bullet.origins.some((origin) => {
+    for (const rule of originBullets(text)) {
+      const active = rule.origins.some((origin) => {
         const words = contentWords(origin);
         return recent.some(
           ({ item, path, words: itemWords }) =>
@@ -84,7 +123,7 @@ export function retirementCandidates({ config, state, now = Date.now(), days = 6
             (path === realFile && [...words].filter((word) => itemWords.has(word)).length >= 2),
         );
       });
-      if (!active) candidates.push({ file, ...bullet });
+      if (!active) candidates.push({ file, ...rule });
     }
   }
   return candidates;
